@@ -1,6 +1,6 @@
 import {useEffect, useMemo, useState} from 'react'
 import './App.css'
-import {type Address, makeClient, type Role, type UserInfo} from './api'
+import {type Address, makeClient, type Role, type RouteConfig, type UserInfo} from './api'
 
 function App() {
     const [userId, setUserId] = useState('demo')
@@ -13,6 +13,12 @@ function App() {
     const [addresses, setAddresses] = useState<Address[]>([])
     const [newAddress, setNewAddress] = useState<Address>({label: '', addressLine: '', city: '', country: 'USA'})
 
+    const [addressFilter, setAddressFilter] = useState('')
+    const [selectedAddressIds, setSelectedAddressIds] = useState<string[]>([])
+
+    const [routes, setRoutes] = useState<RouteConfig[]>([])
+    const [routeName, setRouteName] = useState('My Route')
+
     useEffect(() => {
         client.me().then(setMe).catch(() => setMe(null))
     }, [client])
@@ -21,6 +27,8 @@ function App() {
     }, [client, role])
     useEffect(() => {
         refreshAddresses()
+        refreshRoutes()
+        setSelectedAddressIds([])
     }, [client, role, selectedUserId])
 
     async function refreshAddresses() {
@@ -29,6 +37,15 @@ function App() {
             setAddresses(await client.listAddresses(uid))
         } catch (e) {
             setAddresses([])
+        }
+    }
+
+    async function refreshRoutes() {
+        const uid = role === 'ADMIN' && selectedUserId ? selectedUserId : undefined
+        try {
+            setRoutes(await client.listRoutes(uid))
+        } catch (e) {
+            setRoutes([])
         }
     }
 
@@ -42,10 +59,53 @@ function App() {
     async function deleteAddress(id: string) {
         await client.deleteAddress(id)
         setAddresses(addresses.filter(a => a.id !== id))
+        setSelectedAddressIds(selectedAddressIds.filter(x => x !== id))
     }
 
+    function toggleSelectAddress(id: string) {
+        setSelectedAddressIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id])
+    }
+
+    function buildGoogleMapsUrl(): string | null {
+        const selected = addresses.filter(a => selectedAddressIds.includes(a.id!))
+        if (selected.length < 2) return null
+        const origin = `${selected[0].addressLine}, ${selected[0].city} ${selected[0].country}`
+        const destination = `${selected[selected.length - 1].addressLine}, ${selected[selected.length - 1].city} ${selected[selected.length - 1].country}`
+        const waypoints = selected.slice(1, -1).map(a => `${a.addressLine}, ${a.city} ${a.country}`)
+        const url = new URL('https://www.google.com/maps/dir/')
+        url.searchParams.set('api', '1')
+        url.searchParams.set('origin', origin)
+        url.searchParams.set('destination', destination)
+        if (waypoints.length > 0) url.searchParams.set('waypoints', waypoints.map(encodeURIComponent).join('|'))
+        return url.toString()
+    }
+
+    async function saveRoute() {
+        const uid = role === 'ADMIN' && selectedUserId ? selectedUserId : undefined
+        if (selectedAddressIds.length < 2) return alert('Select at least two addresses')
+        const created = await client.createRoute({name: routeName, stopAddressIds: selectedAddressIds}, uid)
+        setRoutes([created, ...routes])
+    }
+
+    async function deleteRoute(id: string) {
+        await client.deleteRoute(id)
+        setRoutes(routes.filter(r => r.id !== id))
+    }
+
+    function loadRoute(r: RouteConfig) {
+        setSelectedAddressIds(r.stopAddressIds.filter(id => addresses.some(a => a.id === id)))
+        setRouteName(r.name)
+    }
+
+    const filteredAddresses = addresses.filter(a => {
+        const q = addressFilter.toLowerCase()
+        return !q || [a.label, a.addressLine, a.city, a.country, a.state, a.postalCode].filter(Boolean).some(v => v!.toLowerCase().includes(q))
+    })
+
+    const mapsUrl = buildGoogleMapsUrl()
+
     return (
-        <div style={{padding: 16, maxWidth: 900, margin: '0 auto'}}>
+        <div style={{padding: 16, maxWidth: 1000, margin: '0 auto'}}>
             <h1>Quick Route Mapper (MVP Demo)</h1>
 
             <section style={{border: '1px solid #ddd', padding: 12, borderRadius: 8, marginBottom: 16}}>
@@ -101,9 +161,16 @@ function App() {
                     <button onClick={addAddress}>Add Address</button>
                 </div>
 
+                <div style={{marginTop: 8}}>
+                    <input placeholder="Search/filter addresses" value={addressFilter}
+                           onChange={e => setAddressFilter(e.target.value)} style={{width: '100%'}}/>
+                </div>
+
                 <ul>
-                    {addresses.map(a => (
+                    {filteredAddresses.map(a => (
                         <li key={a.id} style={{display: 'flex', alignItems: 'center', gap: 8}}>
+                            <input type="checkbox" checked={selectedAddressIds.includes(a.id!)}
+                                   onChange={() => toggleSelectAddress(a.id!)}/>
                             <div style={{flex: 1}}>
                                 <b>{a.label}</b> – {a.addressLine}, {a.city}{a.state ? `, ${a.state}` : ''} {a.postalCode ? a.postalCode : ''} {a.country}
                             </div>
@@ -115,11 +182,46 @@ function App() {
                 </ul>
             </section>
 
-            <section style={{border: '1px solid #ddd', padding: 12, borderRadius: 8}}>
-                <h2>Planned Route (Placeholder)</h2>
-                <p>Select multiple addresses and compute route will be implemented in next phases. For now, you can open
-                    each address in Google Maps.</p>
+            <section style={{border: '1px solid #ddd', padding: 12, borderRadius: 8, marginBottom: 16}}>
+                <h2>Route Planning</h2>
+                <div style={{display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap'}}>
+                    <label>
+                        Route name
+                        <input value={routeName} onChange={e => setRouteName(e.target.value)} style={{marginLeft: 8}}/>
+                    </label>
+                    <button onClick={saveRoute} disabled={selectedAddressIds.length < 2}>Save Route</button>
+                    {mapsUrl && <a href={mapsUrl} target="_blank">Open Multi-stop in Google Maps</a>}
+                </div>
+                <p style={{marginTop: 8, color: '#555'}}>Tip: select at least two addresses. The first selected is
+                    origin, last selected is destination; others are waypoints.</p>
             </section>
+
+            <section style={{border: '1px solid #ddd', padding: 12, borderRadius: 8}}>
+                <h2>Saved Routes</h2>
+                {routes.length === 0 && <div>No routes saved yet.</div>}
+                <ul>
+                    {routes.map(r => (
+                        <li key={r.id} style={{display: 'flex', alignItems: 'center', gap: 8}}>
+                            <div style={{flex: 1}}>
+                                <b>{r.name}</b> ({r.stopAddressIds.length} stops)
+                            </div>
+                            <button onClick={() => loadRoute(r)}>Load</button>
+                            <button onClick={() => deleteRoute(r.id!)}>Delete</button>
+                        </li>
+                    ))}
+                </ul>
+            </section>
+
+            {role === 'ADMIN' && (
+                <section style={{border: '1px solid #ddd', padding: 12, borderRadius: 8, marginTop: 16}}>
+                    <h2>Admin Overview</h2>
+                    <div style={{display: 'flex', gap: 24}}>
+                        <div><b>Total users:</b> {users.length}</div>
+                        <div><b>Addresses (current scope):</b> {addresses.length}</div>
+                        <div><b>Routes (current scope):</b> {routes.length}</div>
+                    </div>
+                </section>
+            )}
         </div>
     )
 }
