@@ -11,7 +11,13 @@ function App() {
     const [users, setUsers] = useState<UserInfo[]>([])
     const [selectedUserId, setSelectedUserId] = useState<string>('')
     const [addresses, setAddresses] = useState<Address[]>([])
-    const [newAddress, setNewAddress] = useState<Address>({label: '', addressLine: '', city: '', country: 'USA'})
+    const [newAddress, setNewAddress] = useState<Address>({
+        label: '',
+        addressLine: '',
+        city: '',
+        state: '',
+        postalCode: ''
+    })
 
     const [addressFilter, setAddressFilter] = useState('')
     const [selectedAddressIds, setSelectedAddressIds] = useState<string[]>([])
@@ -52,7 +58,7 @@ function App() {
     async function addAddress() {
         const uid = role === 'ADMIN' && selectedUserId ? selectedUserId : undefined
         const created = await client.createAddress(newAddress, uid)
-        setNewAddress({label: '', addressLine: '', city: '', country: 'USA'})
+        setNewAddress({label: '', addressLine: '', city: '', state: '', postalCode: ''})
         setAddresses([created, ...addresses])
     }
 
@@ -66,12 +72,17 @@ function App() {
         setSelectedAddressIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id])
     }
 
+    function formatLocation(a: Address): string {
+        const cityState = a.state ? `${a.city}, ${a.state}` : a.city
+        return `${a.addressLine}, ${cityState}${a.postalCode ? ` ${a.postalCode}` : ''}`
+    }
+
     function buildGoogleMapsUrl(): string | null {
         const selected = addresses.filter(a => selectedAddressIds.includes(a.id!))
         if (selected.length < 2) return null
-        const origin = `${selected[0].addressLine}, ${selected[0].city} ${selected[0].country}`
-        const destination = `${selected[selected.length - 1].addressLine}, ${selected[selected.length - 1].city} ${selected[selected.length - 1].country}`
-        const waypoints = selected.slice(1, -1).map(a => `${a.addressLine}, ${a.city} ${a.country}`)
+        const origin = formatLocation(selected[0])
+        const destination = formatLocation(selected[selected.length - 1])
+        const waypoints = selected.slice(1, -1).map(formatLocation)
         const url = new URL('https://www.google.com/maps/dir/')
         url.searchParams.set('api', '1')
         url.searchParams.set('origin', origin)
@@ -99,7 +110,7 @@ function App() {
 
     const filteredAddresses = addresses.filter(a => {
         const q = addressFilter.toLowerCase()
-        return !q || [a.label, a.addressLine, a.city, a.country, a.state, a.postalCode].filter(Boolean).some(v => v!.toLowerCase().includes(q))
+        return !q || [a.label, a.addressLine, a.city, a.state, a.postalCode].filter(Boolean).some(v => v!.toLowerCase().includes(q))
     })
 
     const mapsUrl = buildGoogleMapsUrl()
@@ -149,15 +160,17 @@ function App() {
                     </div>
                 )}
 
-                <div style={{display: 'grid', gap: 8, gridTemplateColumns: '1fr 1fr 1fr 1fr 140px'}}>
+                <div style={{display: 'grid', gap: 8, gridTemplateColumns: '1fr 1fr 1fr 1fr 1fr 140px'}}>
                     <input placeholder="Label" value={newAddress.label}
                            onChange={e => setNewAddress({...newAddress, label: e.target.value})}/>
                     <input placeholder="Address" value={newAddress.addressLine}
                            onChange={e => setNewAddress({...newAddress, addressLine: e.target.value})}/>
                     <input placeholder="City" value={newAddress.city}
                            onChange={e => setNewAddress({...newAddress, city: e.target.value})}/>
-                    <input placeholder="Country" value={newAddress.country}
-                           onChange={e => setNewAddress({...newAddress, country: e.target.value})}/>
+                    <input placeholder="State" value={newAddress.state || ''}
+                           onChange={e => setNewAddress({...newAddress, state: e.target.value})}/>
+                    <input placeholder="Zip/Postal Code" value={newAddress.postalCode || ''}
+                           onChange={e => setNewAddress({...newAddress, postalCode: e.target.value})}/>
                     <button onClick={addAddress}>Add Address</button>
                 </div>
 
@@ -172,10 +185,10 @@ function App() {
                             <input type="checkbox" checked={selectedAddressIds.includes(a.id!)}
                                    onChange={() => toggleSelectAddress(a.id!)}/>
                             <div style={{flex: 1}}>
-                                <b>{a.label}</b> – {a.addressLine}, {a.city}{a.state ? `, ${a.state}` : ''} {a.postalCode ? a.postalCode : ''} {a.country}
+                                <b>{a.label}</b> – {a.addressLine}, {a.city}{a.state ? `, ${a.state}` : ''}{a.postalCode ? ` ${a.postalCode}` : ''}
                             </div>
                             <button onClick={() => deleteAddress(a.id!)}>Delete</button>
-                            <a href={`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`${a.addressLine}, ${a.city} ${a.country}`)}`}
+                            <a href={`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(formatLocation(a))}`}
                                target="_blank">Open in Google Maps</a>
                         </li>
                     ))}
