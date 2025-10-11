@@ -12,12 +12,12 @@ function App() {
     const [selectedUserId, setSelectedUserId] = useState<string>('')
     const [addresses, setAddresses] = useState<Address[]>([])
     const [newAddress, setNewAddress] = useState<Address>({
-        label: '',
         addressLine: '',
         city: '',
         state: '',
         postalCode: ''
     })
+    const [addressError, setAddressError] = useState<string>('')
 
     const [addressFilter, setAddressFilter] = useState('')
     const [selectedAddressIds, setSelectedAddressIds] = useState<string[]>([])
@@ -57,9 +57,15 @@ function App() {
 
     async function addAddress() {
         const uid = role === 'ADMIN' && selectedUserId ? selectedUserId : undefined
-        const created = await client.createAddress(newAddress, uid)
-        setNewAddress({label: '', addressLine: '', city: '', state: '', postalCode: ''})
-        setAddresses([created, ...addresses])
+        try {
+            const created = await client.createAddress(newAddress, uid)
+            setNewAddress({addressLine: '', city: '', state: '', postalCode: ''})
+            setAddresses([created, ...addresses])
+            setAddressError('')
+        } catch (e: any) {
+            const message = e && e.message ? e.message : String(e)
+            setAddressError(message)
+        }
     }
 
     async function deleteAddress(id: string) {
@@ -110,7 +116,7 @@ function App() {
 
     const filteredAddresses = addresses.filter(a => {
         const q = addressFilter.toLowerCase()
-        return !q || [a.label, a.addressLine, a.city, a.state, a.postalCode].filter(Boolean).some(v => v!.toLowerCase().includes(q))
+        return !q || [a.addressLine, a.city, a.state, a.postalCode].filter(Boolean).some(v => v!.toLowerCase().includes(q))
     })
 
     const mapsUrl = buildGoogleMapsUrl()
@@ -160,9 +166,7 @@ function App() {
                     </div>
                 )}
 
-                <div style={{display: 'grid', gap: 8, gridTemplateColumns: '1fr 1fr 1fr 1fr 1fr 140px'}}>
-                    <input placeholder="Label" value={newAddress.label}
-                           onChange={e => setNewAddress({...newAddress, label: e.target.value})}/>
+                <div style={{display: 'grid', gap: 8, gridTemplateColumns: '1fr 1fr 1fr 1fr 140px'}}>
                     <input placeholder="Address" value={newAddress.addressLine}
                            onChange={e => setNewAddress({...newAddress, addressLine: e.target.value})}/>
                     <input placeholder="City" value={newAddress.city}
@@ -173,6 +177,13 @@ function App() {
                            onChange={e => setNewAddress({...newAddress, postalCode: e.target.value})}/>
                     <button onClick={addAddress}>Add Address</button>
                 </div>
+
+                {addressError && (
+                    <div
+                        style={{color: 'white', backgroundColor: '#d32f2f', padding: 8, borderRadius: 4, marginTop: 8}}>
+                        {addressError}
+                    </div>
+                )}
 
                 <div style={{marginTop: 8}}>
                     <input placeholder="Search/filter addresses" value={addressFilter}
@@ -185,7 +196,7 @@ function App() {
                             <input type="checkbox" checked={selectedAddressIds.includes(a.id!)}
                                    onChange={() => toggleSelectAddress(a.id!)}/>
                             <div style={{flex: 1}}>
-                                <b>{a.label}</b> – {a.addressLine}, {a.city}{a.state ? `, ${a.state}` : ''}{a.postalCode ? ` ${a.postalCode}` : ''}
+                                {a.addressLine}, {a.city}{a.state ? `, ${a.state}` : ''}{a.postalCode ? ` ${a.postalCode}` : ''}
                             </div>
                             <button onClick={() => deleteAddress(a.id!)}>Delete</button>
                             <a href={`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(formatLocation(a))}`}

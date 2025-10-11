@@ -3,7 +3,6 @@ export type Role = 'USER' | 'ADMIN';
 export interface Address {
     id?: string;
     userId?: string;
-    label: string;
     addressLine: string;
     city: string;
     state?: string;
